@@ -1,0 +1,133 @@
+library(haven)
+library(data.table)
+
+#========================
+# Paths
+#========================
+infile  <- "/working/lab_miguelr/badeU/APGS/APGS_Ref/APGS1_ALL_20260213.sav"
+outdir  <- "/working/lab_miguelr/badeU/APGS/APGS_PAIN"
+
+dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
+
+#========================
+# Read data
+#========================
+dt <- as.data.table(read_sav(infile))
+
+# Optional: keep original row count
+n_total <- nrow(dt)
+
+cat("Total rows in APGS file:", n_total, "\n\n")
+
+#========================================================
+# Analysis 1:
+# Migraine dataset = Q250_2_1 == 1
+# Then keep only chronic pain yes = Q272 == 1
+# Drop Q272 == 2 or NA
+#========================================================
+
+a1_start <- nrow(dt)
+
+# Step 1: migraine diagnosis yes
+a1_migraine_yes <- dt[Q250_2_1 == 1]
+a1_after_migraine <- nrow(a1_migraine_yes)
+a1_drop_non_migraine_or_missing <- a1_start - a1_after_migraine
+
+# Step 2: among migraine yes, require chronic pain yes
+a1_final <- a1_migraine_yes[Q272 == 1]
+a1_after_q272 <- nrow(a1_final)
+a1_drop_q272_2_or_na <- a1_after_migraine - a1_after_q272
+
+# Separate drop counts for Q272
+a1_drop_q272_no <- a1_migraine_yes[Q272 == 2, .N]
+a1_drop_q272_na <- a1_migraine_yes[is.na(Q272), .N]
+
+# Save
+fwrite(a1_final, file.path(outdir, "APGS_migraine_Q2501_chronicpain_Q2721.tsv"), sep = "\t", na = "NA")
+
+# Report
+cat("=====================================\n")
+cat("ANALYSIS 1: Migraine diagnosis dataset\n")
+cat("Criteria: Q250_2_1 == 1, then Q272 == 1\n")
+cat("=====================================\n")
+cat("Start N:", a1_start, "\n")
+cat("Kept Q250_2_1 == 1:", a1_after_migraine, "\n")
+cat("Dropped for Q250_2_1 != 1 or NA:", a1_drop_non_migraine_or_missing, "\n")
+cat("Dropped among migraine cases because Q272 == 2:", a1_drop_q272_no, "\n")
+cat("Dropped among migraine cases because Q272 is NA:", a1_drop_q272_na, "\n")
+cat("Total dropped at Q272 step:", a1_drop_q272_2_or_na, "\n")
+cat("Final N:", a1_after_q272, "\n\n")
+
+
+#========================================================
+# Analysis 2:
+# Chronic widespread pain proxy = Q168 >= 3
+# Then keep only chronic pain yes = Q272 == 1
+# Drop all others at Q168, then drop Q272 == 2 or NA
+#========================================================
+
+a2_start <- nrow(dt)
+
+# Step 1: Q168 >= 3
+a2_q168_ge3 <- dt[!is.na(Q168) & Q168 >= 3]
+a2_after_q168 <- nrow(a2_q168_ge3)
+a2_drop_q168_other_or_na <- a2_start - a2_after_q168
+
+# Step 2: among Q168 >=3, require chronic pain yes
+a2_final <- a2_q168_ge3[Q272 == 1]
+a2_after_q272 <- nrow(a2_final)
+a2_drop_q272_2_or_na <- a2_after_q168 - a2_after_q272
+
+# Separate drop counts for Q272
+a2_drop_q272_no <- a2_q168_ge3[Q272 == 2, .N]
+a2_drop_q272_na <- a2_q168_ge3[is.na(Q272), .N]
+
+# Save
+fwrite(a2_final, file.path(outdir, "APGS_Q168_ge3_chronicpain_Q2721.tsv"), sep = "\t", na = "NA")
+
+# Report
+cat("=====================================================\n")
+cat("ANALYSIS 2: Chronic widespread pain dataset in APGS\n")
+cat("Criteria: Q168 >= 3, then Q272 == 1\n")
+cat("=====================================================\n")
+cat("Start N:", a2_start, "\n")
+cat("Kept Q168 >= 3:", a2_after_q168, "\n")
+cat("Dropped for Q168 < 3 or NA:", a2_drop_q168_other_or_na, "\n")
+cat("Dropped among Q168 >=3 because Q272 == 2:", a2_drop_q272_no, "\n")
+cat("Dropped among Q168 >=3 because Q272 is NA:", a2_drop_q272_na, "\n")
+cat("Total dropped at Q272 step:", a2_drop_q272_2_or_na, "\n")
+cat("Final N:", a2_after_q272, "\n\n")
+
+
+#========================================================
+# Optional: save summary table
+#========================================================
+
+summary_tab <- rbindlist(list(
+  data.table(
+    analysis = "Migraine diagnosis dataset",
+    start_N = a1_start,
+    kept_primary_filter = a1_after_migraine,
+    dropped_primary_filter = a1_drop_non_migraine_or_missing,
+    dropped_Q272_no = a1_drop_q272_no,
+    dropped_Q272_NA = a1_drop_q272_na,
+    dropped_Q272_total = a1_drop_q272_2_or_na,
+    final_N = a1_after_q272,
+    output_file = file.path(outdir, "APGS_migraine_Q2501_chronicpain_Q2721.tsv")
+  ),
+  data.table(
+    analysis = "Q168>=3 chronic widespread pain dataset",
+    start_N = a2_start,
+    kept_primary_filter = a2_after_q168,
+    dropped_primary_filter = a2_drop_q168_other_or_na,
+    dropped_Q272_no = a2_drop_q272_no,
+    dropped_Q272_NA = a2_drop_q272_na,
+    dropped_Q272_total = a2_drop_q272_2_or_na,
+    final_N = a2_after_q272,
+    output_file = file.path(outdir, "APGS_Q168_ge3_chronicpain_Q2721.tsv")
+  )
+))
+
+fwrite(summary_tab, file.path(outdir, "APGS_PAIN_dataset_summary.tsv"), sep = "\t")
+
+cat("Files written to:", outdir, "\n")
